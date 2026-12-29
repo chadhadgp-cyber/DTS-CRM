@@ -1,17 +1,28 @@
 import { useEffect, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { Notifications } from "./Notifications";
 import { Button } from "../ui/Button";
 import { findNavItem } from "../../lib/nav";
 import { useToast } from "../ui/Toast";
 import { TopbarActionsProvider, useTopbarActionsValue } from "./topbarContext";
+import { useAuth } from "../../lib/auth";
+import { initials } from "../../lib/utils";
+import { UserProfileModal } from "./UserProfileModal";
 
 function Topbar() {
   const { pathname } = useLocation();
   const item = findNavItem(pathname);
   const toast = useToast();
   const pageActions = useTopbarActionsValue();
+  const { user, isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+  const [profileOpen, setProfileOpen] = useState(false);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
 
   return (
     <header className="h-16 bg-white border-b border-line flex items-center px-5 lg:px-7 gap-4 flex-shrink-0">
@@ -37,6 +48,8 @@ function Topbar() {
         />
       </div>
 
+      
+
       <div className="flex items-center gap-2.5">
         <Notifications />
         <button
@@ -57,12 +70,42 @@ function Topbar() {
             </Button>
           ))}
       </div>
+
+      {isAuthenticated && user && (
+        <div className="hidden sm:flex items-center gap-2.5 border-l border-line pl-4">
+          <button
+            type="button"
+            onClick={() => setProfileOpen(true)}
+            title="Voir mon profil"
+            className="flex items-center gap-2.5 bg-transparent border-none cursor-pointer rounded-lg px-1.5 py-1 hover:bg-sand transition-colors"
+          >
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-teal to-gold flex items-center justify-center text-[11px] font-bold text-white flex-shrink-0">
+              {initials(user.name)}
+            </div>
+            <div className="leading-tight hidden md:block">
+              <div className="text-[12.5px] font-semibold text-navy truncate max-w-[140px]">{user.name}</div>
+              <div className="text-[10.5px] text-muted">{user.role_label}</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Déconnexion"
+            className="w-8 h-8 rounded-lg border border-line bg-white flex items-center justify-center text-muted hover:border-danger hover:text-danger cursor-pointer transition-colors"
+          >
+            <i className="fas fa-sign-out-alt text-xs" />
+          </button>
+        </div>
+      )}
+
+      <UserProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
     </header>
   );
 }
 
 export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { isAuthenticated, user } = useAuth();
 
   // Le bouton hamburger de la topbar communique via un événement custom
   useEffect(() => {
@@ -70,6 +113,11 @@ export function AppLayout() {
     document.addEventListener("dtscrm:toggle-sidebar", handler);
     return () => document.removeEventListener("dtscrm:toggle-sidebar", handler);
   }, []);
+
+  // Espace agence : login requis, réservé aux rôles admin/manager/agent/readonly.
+  // Le superadmin est renvoyé vers son espace dédié.
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (user?.role === "superadmin") return <Navigate to="/superadmin" replace />;
 
   return (
     <TopbarActionsProvider>

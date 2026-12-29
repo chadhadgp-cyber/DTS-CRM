@@ -1,3 +1,5 @@
+import type { UserRole } from "./types";
+
 export interface NavAction {
   label: string;
   icon: string;
@@ -12,6 +14,8 @@ export interface NavItem {
   badge?: number;
   badgeTone?: "gold" | "red";
   action?: NavAction;
+  /** Rôles autorisés à voir cet item (tous les rôles si absent) */
+  roles?: UserRole[];
 }
 
 export interface NavSection {
@@ -58,7 +62,8 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Administration",
     items: [
-      { to: "/utilisateurs", label: "Utilisateurs", title: "Utilisateurs & Permissions", icon: "fa-user-shield", action: { label: "Inviter", icon: "fa-user-plus" } },
+      { to: "/agence", label: "Agence", title: "Mon agence", icon: "fa-building", action: { label: "Actualiser", icon: "fa-sync-alt" }, roles: ["admin", "manager", "agent", "readonly"] },
+      { to: "/utilisateurs", label: "Utilisateurs", title: "Utilisateurs & Permissions", icon: "fa-user-shield", action: { label: "Inviter", icon: "fa-user-plus" }, roles: ["admin"] },
       { to: "/analytique", label: "Analytique", title: "Analytique", icon: "fa-chart-bar" },
       { to: "/parametres", label: "Paramètres", title: "Paramètres", icon: "fa-cog" },
     ],
