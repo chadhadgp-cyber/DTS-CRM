@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AgenceController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ClientController;
+use App\Http\Controllers\Api\LeadController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -45,6 +47,48 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
         Route::get('/agences', [AgenceController::class, 'index']);
         Route::get('/agences/{agence}', [AgenceController::class, 'show']);
+    });
+
+    /*
+    | Clients : lecture pour tous les rôles, écriture pour admin/manager/agent
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::get('/clients', [ClientController::class, 'index']);
+        Route::get('/clients/stats', [ClientController::class, 'stats']);
+        Route::get('/clients/{client}', [ClientController::class, 'show']);
+        Route::post('/clients/import/preview', [ClientController::class, 'importPreview']);
+        Route::post('/clients/import', [ClientController::class, 'importCommit']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('/clients', [ClientController::class, 'store']);
+        Route::put('/clients/{client}', [ClientController::class, 'update']);
+        Route::patch('/clients/{client}', [ClientController::class, 'update']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager')->group(function () {
+        Route::delete('/clients/{client}', [ClientController::class, 'destroy']);
+    });
+
+    /*
+    | Leads (pipeline) : lecture pour tous, écriture pour admin/manager/agent
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::get('/leads', [LeadController::class, 'index']);
+        Route::get('/leads/stats', [LeadController::class, 'stats']);
+        Route::get('/leads/{lead}', [LeadController::class, 'show']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('/leads', [LeadController::class, 'store']);
+        Route::put('/leads/{lead}', [LeadController::class, 'update']);
+        Route::patch('/leads/{lead}', [LeadController::class, 'update']);
+        Route::post('/leads/{lead}/stage', [LeadController::class, 'moveStage']);
+        Route::post('/leads/{lead}/convert', [LeadController::class, 'convert']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager')->group(function () {
+        Route::delete('/leads/{lead}', [LeadController::class, 'destroy']);
     });
 
     /*

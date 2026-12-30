@@ -9,27 +9,28 @@ import { formatTND } from "../../../lib/format";
 import { useToast } from "../../../components/ui/Toast";
 import { statusTone } from "../data";
 import type { Client } from "../types";
+import type { Paginated } from "../../../lib/types";
 
 type Column<T> = DataTableProps<T>["columns"][number];
 
-const PAGE_SIZE = 10;
-
 interface ClientsTableProps {
   clients: Client[];
+  loading?: boolean;
+  pagination: Paginated<Client> | null;
+  onPageChange: (page: number) => void;
   onOpenDetail: (client: Client) => void;
 }
 
-export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
+export function ClientsTable({ clients, loading, pagination, onPageChange, onOpenDetail }: ClientsTableProps) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [page, setPage] = useState(1);
   const navigate = useNavigate();
   const toast = useToast();
 
-  const pageCount = Math.max(1, Math.ceil(clients.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const pageRows = clients.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const from = clients.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-  const to = Math.min(currentPage * PAGE_SIZE, clients.length);
+  const currentPage = pagination?.current_page ?? 1;
+  const lastPage = pagination?.last_page ?? 1;
+  const total = pagination?.total ?? 0;
+  const from = pagination?.from ?? 0;
+  const to = pagination?.to ?? 0;
 
   const columns = useMemo<Column<Client>[]>(
     () => [
@@ -38,10 +39,10 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
         header: "Client",
         render: (c) => (
           <div className="flex items-center gap-2.5">
-            <Avatar name={`${c.prenom} ${c.nom}`} size="md" className="!rounded-full" />
+            <Avatar name={c.name} size="md" className="!rounded-full" />
             <div>
-              <div className="text-sm font-semibold text-navy">{c.prenom} {c.nom}</div>
-              <div className="text-xs text-muted">{c.ville}</div>
+              <div className="text-sm font-semibold text-navy">{c.name}</div>
+              <div className="text-xs text-muted">{c.ville ?? "—"}</div>
             </div>
           </div>
         ),
@@ -51,8 +52,8 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
         header: "Contact",
         render: (c) => (
           <div>
-            <div className="text-xs text-muted">{c.email}</div>
-            <div className="text-xs text-muted">{c.tel}</div>
+            <div className="text-xs text-muted">{c.email ?? "—"}</div>
+            <div className="text-xs text-muted">{c.tel ?? "—"}</div>
           </div>
         ),
       },
@@ -62,7 +63,7 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
         render: (c) => (
           <span className="text-[13px]">
             <i className="fas fa-map-marker-alt text-gold text-[11px] mr-1" />
-            {c.dest}
+            {c.dest ?? "—"}
           </span>
         ),
       },
@@ -75,12 +76,15 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
       {
         key: "note",
         header: "Satisfaction",
-        render: (c) => (
-          <span className="inline-flex items-center gap-1.5">
-            <Stars value={c.note} size="sm" />
-            <span className="text-[11px] text-muted">({c.note.toFixed(1)})</span>
-          </span>
-        ),
+        render: (c) =>
+          c.satisfaction ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Stars value={c.satisfaction} size="sm" />
+              <span className="text-[11px] text-muted">({c.satisfaction.toFixed(1)})</span>
+            </span>
+          ) : (
+            <span className="text-xs text-muted">—</span>
+          ),
       },
       {
         key: "statut",
@@ -98,6 +102,7 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
               icon="fa-phone"
               className="!px-0 w-[30px] h-[30px] !rounded-lg"
               title="Appeler"
+              disabled={!c.tel}
               onClick={() => toast.info(`Appel vers ${c.tel}`)}
             />
             <Button
@@ -106,6 +111,7 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
               icon="fa-envelope"
               className="!px-0 w-[30px] h-[30px] !rounded-lg"
               title="Email"
+              disabled={!c.email}
               onClick={() => toast.info(`Email à ${c.email}`)}
             />
             <Button
@@ -126,7 +132,7 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
   return (
     <DataTable
       columns={columns}
-      rows={pageRows}
+      rows={clients}
       rowKey={(c) => c.id}
       onRowClick={onOpenDetail}
       selectable
@@ -134,11 +140,11 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
       onSelectionChange={(s) =>
         setSelected(new Set([...s].filter((k): k is number => typeof k === "number")))
       }
-      emptyMessage="Aucun client trouvé"
+      emptyMessage={loading ? "Chargement…" : "Aucun client trouvé"}
       footer={
         <div className="flex items-center justify-between px-5 py-3.5 border-t border-line">
           <span className="text-[12.5px] text-muted">
-            Affichage {from}–{to} sur {clients.length} client{clients.length > 1 ? "s" : ""}
+            Affichage {from}–{to} sur {total} client{total > 1 ? "s" : ""}
           </span>
           <div className="flex gap-1">
             <Button
@@ -146,16 +152,20 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
               size="sm"
               icon="fa-chevron-left"
               className="!px-2.5"
-              disabled={currentPage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={currentPage <= 1 || loading}
+              onClick={() => onPageChange(currentPage - 1)}
             />
-            {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => (
+            {Array.from({ length: Math.min(lastPage, 7) }, (_, i) => {
+              // Fenêtre de pages autour de la page courante
+              const start = Math.max(1, Math.min(currentPage - 3, lastPage - 6));
+              return start + i;
+            }).map((p) => (
               <Button
                 key={p}
                 variant="secondary"
                 size="sm"
                 className={p === currentPage ? "!bg-navy !text-white !border-navy" : "!px-2.5"}
-                onClick={() => setPage(p)}
+                onClick={() => onPageChange(p)}
               >
                 {p}
               </Button>
@@ -165,8 +175,8 @@ export function ClientsTable({ clients, onOpenDetail }: ClientsTableProps) {
               size="sm"
               icon="fa-chevron-right"
               className="!px-2.5"
-              disabled={currentPage >= pageCount}
-              onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              disabled={currentPage >= lastPage || loading}
+              onClick={() => onPageChange(currentPage + 1)}
             />
           </div>
         </div>

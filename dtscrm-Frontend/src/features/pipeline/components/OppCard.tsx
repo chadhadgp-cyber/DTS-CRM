@@ -51,7 +51,12 @@ function OppCardViewContent({ opp, probClass }: { opp: Opportunity; probClass: s
   return (
     <>
       <div className="flex justify-between items-start mb-2">
-        <div className="text-[13.5px] font-bold text-navy">{opp.client}</div>
+        <div className="text-[13.5px] font-bold text-navy">
+          {opp.client}
+          {opp.converted && (
+            <i className="fas fa-user-check text-success text-[10px] ml-1.5" title="Converti en client" />
+          )}
+        </div>
         <span className={cn("text-[10.5px] font-bold px-[7px] py-0.5 rounded-full", PROB_STYLE[probClass])}>
           {opp.prob}%
         </span>

@@ -1,9 +1,14 @@
-import { PIPELINE_STATS } from "../data";
+interface StatItem {
+  icon: string;
+  value: string;
+  label: string;
+  chip: string;
+}
 
-export function StatsBar() {
+export function StatsBar({ stats }: { stats: StatItem[] }) {
   return (
     <div className="flex gap-3 py-4 mb-1 items-center flex-wrap">
-      {PIPELINE_STATS.map((s) => (
+      {stats.map((s) => (
         <div
           key={s.label}
           className="bg-white border border-line rounded-[10px] px-4 py-3 flex items-center gap-2.5 flex-1 min-w-[180px]"

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../../components/ui/Button";
-import { IMPORT_FORMATS, TEMPLATE_CSV } from "./importData";
+import { IMPLEMENTED_FORMATS, IMPORT_FORMATS, TEMPLATE_CSV } from "./importData";
 
 interface StepUploadProps {
   format: string;
@@ -32,14 +32,19 @@ export function StepUpload({ format, onFormat, file, onFile }: StepUploadProps) 
     <div className="p-6">
       {/* Formats */}
       <div className="flex gap-2.5 mb-5 flex-wrap">
-        {IMPORT_FORMATS.map((f) => (
+        {IMPORT_FORMATS.map((f) => {
+          const implemented = IMPLEMENTED_FORMATS.includes(f.key);
+          return (
           <button
             key={f.key}
             type="button"
-            onClick={() => onFormat(f.key)}
+            disabled={!implemented}
+            onClick={() => implemented && onFormat(f.key)}
             className={cn(
-              "flex-1 min-w-[120px] rounded-[10px] p-3 text-center cursor-pointer transition-all border-2",
-              format === f.key
+              "flex-1 min-w-[120px] rounded-[10px] p-3 text-center transition-all border-2",
+              !implemented && "opacity-50 cursor-not-allowed",
+              implemented && "cursor-pointer",
+              format === f.key && implemented
                 ? "border-teal bg-[rgba(0,180,216,.06)]"
                 : "border-line bg-white hover:border-teal/50",
             )}
@@ -48,7 +53,8 @@ export function StepUpload({ format, onFormat, file, onFile }: StepUploadProps) 
             <div className="font-bold text-[13px] text-navy">{f.label}</div>
             <div className="text-[11px] text-muted">{f.hint}</div>
           </button>
-        ))}
+          );
+        })}
       </div>
 
       {/* Dropzone */}

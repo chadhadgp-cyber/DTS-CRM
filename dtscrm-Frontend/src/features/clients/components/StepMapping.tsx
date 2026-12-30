@@ -1,12 +1,13 @@
 import { Select } from "../../../components/ui/Input";
-import { CRM_FIELDS, CRM_LABELS, FILE_COLUMNS } from "./importData";
 
 interface StepMappingProps {
-  mapping: string[]; // mapping[i] = champ CRM cible pour FILE_COLUMNS[i], "" = ignorer
+  columns: string[];
+  fields: Record<string, string>;
+  mapping: Record<number, string>; // mapping[i] = champ CRM cible pour columns[i], "" = ignorer
   onChange: (index: number, field: string) => void;
 }
 
-export function StepMapping({ mapping, onChange }: StepMappingProps) {
+export function StepMapping({ columns, fields, mapping, onChange }: StepMappingProps) {
   return (
     <div className="p-6">
       <p className="text-[13px] text-muted mb-4">
@@ -16,9 +17,11 @@ export function StepMapping({ mapping, onChange }: StepMappingProps) {
         <span>Colonne dans votre fichier</span>
         <span>Champ DTS CRM</span>
       </div>
-      {FILE_COLUMNS.map((col, i) => (
-        <div key={col} className="flex items-center gap-2.5 py-[7px] border-b border-sand last:border-0">
-          <div className="text-[12.5px] font-semibold text-navy min-w-[130px]">📋 {col}</div>
+      {columns.map((col, i) => (
+        <div key={`${col}-${i}`} className="flex items-center gap-2.5 py-[7px] border-b border-sand last:border-0">
+          <div className="text-[12.5px] font-semibold text-navy min-w-[130px] truncate" title={col}>
+            📋 {col || `Colonne ${i + 1}`}
+          </div>
           <div className="text-muted text-lg">→</div>
           <div className="flex-1">
             <Select
@@ -27,8 +30,8 @@ export function StepMapping({ mapping, onChange }: StepMappingProps) {
               className="!py-1.5 !text-[12.5px]"
             >
               <option value="">-- Ignorer --</option>
-              {CRM_LABELS.map((label, j) => (
-                <option key={CRM_FIELDS[j]} value={CRM_FIELDS[j]}>
+              {Object.entries(fields).map(([key, label]) => (
+                <option key={key} value={key}>
                   {label}
                 </option>
               ))}

@@ -12,26 +12,30 @@ import { useState } from "react";
 import { formatTND } from "../../../lib/format";
 import { cn } from "../../../lib/utils";
 import { STAGES, stageById } from "../data";
-import type { Opportunity, StageId } from "../types";
+import type { LeadStage } from "../api";
+import type { Opportunity } from "../types";
 import { OppCard, OppCardOverlay } from "./OppCard";
 
 interface KanbanBoardProps {
   opportunities: Opportunity[];
-  onMove: (id: number, stage: StageId) => void;
+  loading?: boolean;
+  onMove: (id: number, stage: LeadStage) => void;
   onOpenOpp: (opp: Opportunity) => void;
-  onAddCard: (stage: StageId) => void;
+  onAddCard: (stage: LeadStage) => void;
 }
 
 function Column({
   stage,
   cards,
+  loading,
   onOpenOpp,
   onAddCard,
 }: {
   stage: (typeof STAGES)[number];
   cards: Opportunity[];
+  loading?: boolean;
   onOpenOpp: (o: Opportunity) => void;
-  onAddCard: (s: StageId) => void;
+  onAddCard: (s: LeadStage) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: stage.id });
   const total = cards.reduce((s, c) => s + c.amount, 0);
@@ -67,6 +71,11 @@ function Column({
             onClick={() => onOpenOpp(opp)}
           />
         ))}
+        {cards.length === 0 && (
+          <div className="text-center text-[11.5px] text-muted py-4">
+            {loading ? "Chargement…" : "Aucun lead"}
+          </div>
+        )}
       </div>
       <button
         type="button"
@@ -79,7 +88,7 @@ function Column({
   );
 }
 
-export function KanbanBoard({ opportunities, onMove, onOpenOpp, onAddCard }: KanbanBoardProps) {
+export function KanbanBoard({ opportunities, loading, onMove, onOpenOpp, onAddCard }: KanbanBoardProps) {
   const [activeOpp, setActiveOpp] = useState<Opportunity | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
@@ -93,7 +102,7 @@ export function KanbanBoard({ opportunities, onMove, onOpenOpp, onAddCard }: Kan
     const overId = e.over?.id;
     if (!overId) return;
     const targetStage = stageById(String(overId))?.id;
-    if (targetStage) onMove(Number(e.active.id), targetStage);
+    if (targetStage) onMove(Number(e.active.id), targetStage as LeadStage);
   };
 
   const activeStage = activeOpp ? stageById(activeOpp.stage) : undefined;
@@ -111,6 +120,7 @@ export function KanbanBoard({ opportunities, onMove, onOpenOpp, onAddCard }: Kan
             key={stage.id}
             stage={stage}
             cards={opportunities.filter((o) => o.stage === stage.id)}
+            loading={loading}
             onOpenOpp={onOpenOpp}
             onAddCard={onAddCard}
           />

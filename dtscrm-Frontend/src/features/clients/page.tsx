@@ -1,29 +1,26 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { KpiCard } from "../../components/ui/KpiCard";
 import { Panel } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Input, Select } from "../../components/ui/Input";
 import { FilterPills } from "../../components/ui/FilterPills";
 import { useToast } from "../../components/ui/Toast";
-import { CLIENTS, CLIENT_STATUSES, FILTER_PILLS, filterClients, type ClientFilter } from "./data";
-import type { Client } from "./types";
+import { CLIENT_STATUSES, FILTER_PILLS } from "./data";
+import type { Client, ClientFilter } from "./types";
+import { fetchClients, fetchClientStats, type ClientStats } from "./api";
 import { ClientsTable } from "./components/ClientsTable";
 import { ClientDrawer } from "./components/ClientDrawer";
 import { AddClientModal } from "./components/AddClientModal";
 import { ImportWizard } from "./components/ImportWizard";
 import { useTopbarActions } from "../../components/layout/topbarContext";
+import type { Paginated } from "../../lib/types";
 
-const KPIS = [
-  { label: "Total clients", value: "248", icon: "fa-users", tone: "blue" as const, trend: { text: "+14%", direction: "up" as const } },
-  { label: "Clients VIP", value: "42", icon: "fa-star", tone: "teal" as const, trend: { text: "+6", direction: "up" as const } },
-  { label: "Nouveaux ce mois", value: "29", icon: "fa-user-plus", tone: "gold" as const, trend: { text: "+18%", direction: "up" as const } },
-  { label: "Taux de fidélité", value: "84%", icon: "fa-heart", tone: "rose" as const, trend: { text: "+3%", direction: "up" as const } },
-];
+const PER_PAGE = 10;
 
 function exportClientsCsv(rows: Client[]) {
   const header = "Prénom,Nom,Email,Téléphone,Ville,Destination,Voyages,Total dépensé,Note,Statut";
   const lines = rows.map((c) =>
-    [c.prenom, c.nom, c.email, c.tel, c.ville, c.dest, c.voyages, c.total, c.note, c.statut]
+    [c.prenom, c.nom, c.email ?? "", c.tel ?? "", c.ville ?? "", c.dest ?? "", c.voyages, c.total, c.note, c.statut]
       .map((v) => `"${String(v).replace(/"/g, '""')}"`)
       .join(","),
   );
@@ -37,34 +34,95 @@ function exportClientsCsv(rows: Client[]) {
 }
 
 export default function ClientsPage() {
-  const [clients, setClients] = useState<Client[]>(CLIENTS);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [pagination, setPagination] = useState<Paginated<Client> | null>(null);
+  const [stats, setStats] = useState<ClientStats | null>(null);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [pill, setPill] = useState<ClientFilter>("all");
+  const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<Client | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const toast = useToast();
+  const searchTimer = useRef<number | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
 
-  const filtered = useMemo(
-    () => filterClients(clients, search, status, pill),
-    [clients, search, status, pill],
-  );
+  // Debounce recherche
+  useEffect(() => {
+    if (searchTimer.current) window.clearTimeout(searchTimer.current);
+    searchTimer.current = window.setTimeout(() => setDebouncedSearch(search), 350);
+    return () => {
+      if (searchTimer.current) window.clearTimeout(searchTimer.current);
+    };
+  }, [search]);
 
-  const addClient = (client: Client) => setClients((prev) => [client, ...prev]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [res, st] = await Promise.all([
+        fetchClients({
+          search: debouncedSearch || undefined,
+          status: status || undefined,
+          pill: pill === "all" ? undefined : pill,
+          page,
+          per_page: PER_PAGE,
+        }),
+        fetchClientStats(),
+      ]);
+      setClients(res.data);
+      setPagination(res);
+      setStats(st);
+    } catch {
+      toast.error("Impossible de charger les clients");
+    } finally {
+      setLoading(false);
+    }
+  }, [debouncedSearch, status, pill, page, toast]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, status, pill]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const refresh = () => load();
+
+  const addClient = async () => {
+    await refresh();
+  };
+
+  const handleExport = async () => {
+    try {
+      const res = await fetchClients({
+        search: debouncedSearch || undefined,
+        status: status || undefined,
+        pill: pill === "all" ? undefined : pill,
+        per_page: 500,
+      });
+      exportClientsCsv(res.data);
+      toast.success("Export CSV généré");
+    } catch {
+      toast.error("Échec de l'export");
+    }
+  };
+
+  const kpis = stats
+    ? [
+        { label: "Total clients", value: String(stats.total), icon: "fa-users", tone: "blue" as const, trend: undefined },
+        { label: "Clients VIP", value: String(stats.vip), icon: "fa-star", tone: "teal" as const, trend: undefined },
+        { label: "Nouveaux ce mois", value: String(stats.new_this_month), icon: "fa-user-plus", tone: "gold" as const, trend: undefined },
+        { label: "Taux de fidélité", value: `${stats.loyalty_rate}%`, icon: "fa-heart", tone: "rose" as const, trend: undefined },
+      ]
+    : [];
 
   // Actions dans la topbar (comme le prototype)
   useTopbarActions(
     <div className="hidden sm:flex items-center gap-2">
-      <Button
-        variant="secondary"
-        size="sm"
-        icon="fa-download"
-        onClick={() => {
-          exportClientsCsv(filtered);
-          toast.success("Export CSV généré");
-        }}
-      >
+      <Button variant="secondary" size="sm" icon="fa-download" onClick={handleExport}>
         Exporter
       </Button>
       <Button
@@ -85,18 +143,20 @@ export default function ClientsPage() {
   return (
     <>
       {/* KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
-        {KPIS.map((k) => (
-          <KpiCard
-            key={k.label}
-            label={k.label}
-            value={k.value}
-            icon={k.icon}
-            tone={k.tone}
-            trend={k.trend}
-          />
-        ))}
-      </div>
+      {kpis.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+          {kpis.map((k) => (
+            <KpiCard
+              key={k.label}
+              label={k.label}
+              value={k.value}
+              icon={k.icon}
+              tone={k.tone}
+              trend={k.trend}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Table */}
       <Panel
@@ -120,7 +180,7 @@ export default function ClientsPage() {
               >
                 <option value="">Tous les statuts</option>
                 {CLIENT_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s.value} value={s.value}>{s.label}</option>
                 ))}
               </Select>
             </div>
@@ -132,18 +192,24 @@ export default function ClientsPage() {
           <FilterPills
             options={FILTER_PILLS.map((f) => ({
               ...f,
-              label: f.label === "Tous" ? `Tous (${clients.length})` : f.label,
+              label: f.label === "Tous" ? `Tous (${pagination?.total ?? 0})` : f.label,
             }))}
             value={pill}
             onChange={(k) => setPill(k as ClientFilter)}
           />
         </div>
-        <ClientsTable clients={filtered} onOpenDetail={setDetail} />
+        <ClientsTable
+          clients={clients}
+          loading={loading}
+          pagination={pagination}
+          onPageChange={setPage}
+          onOpenDetail={setDetail}
+        />
       </Panel>
 
-      <ClientDrawer client={detail} onClose={() => setDetail(null)} />
-      <AddClientModal open={addOpen} onClose={() => setAddOpen(false)} onCreate={addClient} />
-      <ImportWizard open={importOpen} onClose={() => setImportOpen(false)} />
+      <ClientDrawer client={detail} onClose={() => setDetail(null)} onUpdated={refresh} />
+      <AddClientModal open={addOpen} onClose={() => setAddOpen(false)} onCreated={addClient} />
+      <ImportWizard open={importOpen} onClose={() => setImportOpen(false)} onDone={refresh} />
     </>
   );
 }
