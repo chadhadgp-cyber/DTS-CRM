@@ -1,11 +1,11 @@
 export interface Destination {
-  city: string;
-  country: string;
-  emoji: string;
-  bg: string;
-  voyages: number;
-  prix: number;
-  note: number;
-  season: string[];
-  trend: "up" | "flat" | "down";
+  id: number;
+  name: string;
+  country: string | null;
+  description: string | null;
+  image: string | null;
+  best_season: string | null;
+  min_duration_days: number | null;
+  is_active: boolean;
+  packages_count: number | null;
 }

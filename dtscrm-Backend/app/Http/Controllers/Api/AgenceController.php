@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Agence;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -133,7 +134,7 @@ class AgenceController extends Controller
     /**
      * Un non-superadmin ne peut agir que sur sa propre agence.
      */
-    private function authorizeSameAgence(\App\Models\User $actor, Agence $agence): void
+    private function authorizeSameAgence(User $actor, Agence $agence): void
     {
         if (! $actor->isSuperAdmin() && $agence->id !== $actor->agence_id) {
             throw ValidationException::withMessages([

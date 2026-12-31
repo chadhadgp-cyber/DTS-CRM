@@ -1,90 +1,143 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "../../../components/ui/Modal";
 import { Button } from "../../../components/ui/Button";
-import { Field, FormGrid, Input, Select } from "../../../components/ui/Input";
+import { Field, FormGrid, Input, Select, Textarea } from "../../../components/ui/Input";
 import { formatTND } from "../../../lib/format";
+import { useToast } from "../../../components/ui/Toast";
+import { apiFetch } from "../../../lib/api";
+import type { Paginated } from "../../../lib/types";
+import { createPackage, updatePackage, type PackagePayload } from "../api";
+import type { TravelPackage } from "../types";
+import type { Destination } from "../../destinations/types";
+import type { Fournisseur as Supplier } from "../../fournisseurs/types";
 
-const INCLUDES = [
-  { key: "vol", label: "✈️ Vol inclus", def: true },
-  { key: "hotel", label: "🏨 Hôtel inclus", def: true },
-  { key: "pension", label: "🍽️ Pension complète", def: false },
-  { key: "transferts", label: "🚌 Transferts", def: false },
-  { key: "excursions", label: "🎭 Excursions", def: false },
-  { key: "assurance", label: "🛡️ Assurance", def: false },
-  { key: "guide", label: "🧳 Guide accompagnateur", def: false },
-];
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  pkg?: TravelPackage | null;
+  onSaved?: () => void;
+}
 
-interface CostLine { desc: string; qty: number; pu: number }
+export function CreatePkgModal({ open, onClose, pkg, onSaved }: Props) {
+  const toast = useToast();
+  const [form, setForm] = useState<PackagePayload>({
+    name: "", description: "", duration: "", duration_days: null,
+    price_cost: 0, price_sale: 0, includes: "", is_active: true,
+    destination_id: null, supplier_id: null,
+  });
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [marge, setMarge] = useState(30);
+  const [saving, setSaving] = useState(false);
 
-export function CreatePkgModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [form, setForm] = useState({ nom: "", type: "Séjour", dest: "", duree: "", validite: "", capacite: "" });
-  const [includes, setIncludes] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(INCLUDES.map((i) => [i.key, i.def])),
-  );
-  const [lines, setLines] = useState<CostLine[]>([
-    { desc: "Vol aller-retour", qty: 1, pu: 850 },
-    { desc: "Hôtel 5★ 7 nuits", qty: 7, pu: 280 },
-  ]);
-  const [marge, setMarge] = useState(35);
+  useEffect(() => {
+    if (!open) return;
+    if (pkg) {
+      setForm({
+        name: pkg.name,
+        description: pkg.description ?? "",
+        duration: pkg.duration ?? "",
+        duration_days: pkg.duration_days,
+        price_cost: pkg.price_cost,
+        price_sale: pkg.price_sale,
+        includes: pkg.includes ?? "",
+        is_active: pkg.is_active,
+        destination_id: pkg.destination_id,
+        supplier_id: pkg.supplier_id,
+      });
+      if (pkg.price_cost > 0) {
+        setMarge(Math.round(((pkg.price_sale - pkg.price_cost) / pkg.price_cost) * 100));
+      }
+    } else {
+      setForm({
+        name: "", description: "", duration: "", duration_days: null,
+        price_cost: 0, price_sale: 0, includes: "", is_active: true,
+        destination_id: null, supplier_id: null,
+      });
+      setMarge(30);
+    }
+    apiFetch<Paginated<Destination>>("/destinations", { params: { per_page: 100 } })
+      .then((r) => setDestinations(r.data.filter((d) => d.is_active))).catch(() => {});
+    apiFetch<Paginated<Supplier>>("/suppliers", { params: { per_page: 100 } })
+      .then((r) => setSuppliers(r.data.filter((s) => s.is_active))).catch(() => {});
+  }, [open, pkg]);
 
-  const cout = lines.reduce((s, l) => s + l.qty * l.pu, 0);
-  const prixSuggere = cout > 0 ? Math.round(cout / (1 - marge / 100)) : 0;
+  const cout = form.price_cost ?? 0;
+  const prixSuggere = cout > 0 ? Math.round((cout / (1 - marge / 100)) * 100) / 100 : 0;
 
-  const setLine = (i: number, patch: Partial<CostLine>) =>
-    setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const set = (k: keyof PackagePayload) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value === "" ? null : e.target.value }));
+
+  const num = (k: keyof PackagePayload) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value === "" ? null : +e.target.value }));
+
+  const save = async () => {
+    if (!form.name?.trim()) {
+      toast.error("Le nom du package est requis");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = { ...form, price_cost: form.price_cost ?? 0, price_sale: form.price_sale ?? 0 };
+      if (pkg) {
+        await updatePackage(pkg.id, payload);
+        toast.success("Package mis à jour");
+      } else {
+        await createPackage(payload);
+        toast.success("Package créé");
+      }
+      onSaved?.();
+      onClose();
+    } catch {
+      toast.error("Échec de l'enregistrement");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <Modal open={open} onClose={onClose} title="Créer un package voyage" size="xl"
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={pkg ? "Modifier le package" : "Créer un package voyage"}
+      size="xl"
       footer={
         <div className="flex justify-end gap-2 w-full">
           <Button variant="secondary" onClick={onClose}>Annuler</Button>
-          <Button variant="secondary"><i className="fas fa-eye" /> Aperçu site</Button>
-          <Button variant="primary" onClick={onClose}><i className="fas fa-save" /> Publier le package</Button>
+          <Button variant="primary" onClick={save} disabled={saving}>
+            <i className="fas fa-save" /> {saving ? "Enregistrement…" : pkg ? "Enregistrer" : "Publier le package"}
+          </Button>
         </div>
       }
     >
       <FormGrid>
-        <Field label="Nom du package *" required><Input value={form.nom} onChange={(e) => setForm((f) => ({ ...f, nom: e.target.value }))} placeholder="Dubai All Inclusive 7N" /></Field>
-        <Field label="Type">
-          <Select value={form.type} onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}>
-            <option>Séjour</option><option>Circuit</option><option>Croisière</option><option>Affaires</option><option>Lune de miel</option><option>Groupe</option>
+        <Field label="Nom du package *" required><Input value={form.name ?? ""} onChange={set("name")} placeholder="Dubai All Inclusive 7N" /></Field>
+        <Field label="Destination">
+          <Select value={form.destination_id ?? ""} onChange={(e) => setForm((f) => ({ ...f, destination_id: e.target.value ? +e.target.value : null }))}>
+            <option value="">— Aucune —</option>
+            {destinations.map((d) => <option key={d.id} value={d.id}>{d.name}{d.country ? ` (${d.country})` : ""}</option>)}
           </Select>
         </Field>
-        <Field label="Destination *" required><Input value={form.dest} onChange={(e) => setForm((f) => ({ ...f, dest: e.target.value }))} placeholder="Dubai, EAU" /></Field>
-        <Field label="Durée"><Input value={form.duree} onChange={(e) => setForm((f) => ({ ...f, duree: e.target.value }))} placeholder="7 nuits / 8 jours" /></Field>
-        <Field label="Validité de/à"><Input type="date" value={form.validite} onChange={(e) => setForm((f) => ({ ...f, validite: e.target.value }))} /></Field>
-        <Field label="Capacité max (personnes)"><Input type="number" value={form.capacite} onChange={(e) => setForm((f) => ({ ...f, capacite: e.target.value }))} placeholder="20" /></Field>
+        <Field label="Fournisseur">
+          <Select value={form.supplier_id ?? ""} onChange={(e) => setForm((f) => ({ ...f, supplier_id: e.target.value ? +e.target.value : null }))}>
+            <option value="">— Aucun —</option>
+            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </Select>
+        </Field>
+        <Field label="Durée"><Input value={form.duration ?? ""} onChange={set("duration")} placeholder="7 nuits / 8 jours" /></Field>
+        <Field label="Durée (jours)"><Input type="number" value={form.duration_days ?? ""} onChange={num("duration_days")} /></Field>
+        <Field label="Prix d'achat (coût) TND"><Input type="number" step="0.01" value={form.price_cost ?? ""} onChange={num("price_cost")} /></Field>
+        <Field label="Prix de vente TND"><Input type="number" step="0.01" value={form.price_sale ?? ""} onChange={num("price_sale")} /></Field>
+        <Field label="Prestations incluses" full>
+          <Textarea
+            value={form.includes ?? ""}
+            onChange={set("includes")}
+            rows={3}
+            placeholder={"Une prestation par ligne :\nVol aller-retour\nHôtel 5★\nTransferts aéroport"}
+          />
+        </Field>
+        <Field label="Description" full><Textarea value={form.description ?? ""} onChange={set("description")} rows={2} /></Field>
       </FormGrid>
-
-      <div className="flex flex-wrap gap-3 mt-4">
-        {INCLUDES.map((i) => (
-          <label key={i.key} className="flex items-center gap-1.5 text-[13px] cursor-pointer text-text">
-            <input type="checkbox" checked={includes[i.key]} onChange={(e) => setIncludes((s) => ({ ...s, [i.key]: e.target.checked }))} /> {i.label}
-          </label>
-        ))}
-      </div>
-
-      <label className="block text-[12.5px] font-semibold text-ink mt-5 mb-2">Composition des coûts</label>
-      <div className="grid grid-cols-[2fr_80px_110px_110px_30px] gap-2 pb-1.5 border-b border-border">
-        {["Prestation", "Qté", "Coût unit.", "Sous-total", ""].map((h, i) => (
-          <span key={i} className={`text-[11px] font-bold uppercase tracking-wide text-muted ${i >= 2 && i <= 3 ? "text-right" : ""}`}>{h}</span>
-        ))}
-      </div>
-      {lines.map((l, i) => (
-        <div key={i} className="grid grid-cols-[2fr_80px_110px_110px_30px] gap-2 items-center py-1.5 border-b border-sand">
-          <Input value={l.desc} onChange={(e) => setLine(i, { desc: e.target.value })} placeholder="Prestation" />
-          <Input type="number" value={l.qty} className="text-center" onChange={(e) => setLine(i, { qty: +e.target.value })} />
-          <Input type="number" value={l.pu} className="text-right" onChange={(e) => setLine(i, { pu: +e.target.value })} />
-          <span className="text-[13px] font-bold text-navy text-right">{formatTND(l.qty * l.pu, 0)}</span>
-          <button onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
-            className="w-7 h-7 rounded-md bg-danger/10 text-danger hover:bg-danger/20 transition-colors">
-            <i className="fas fa-times text-[12px]" />
-          </button>
-        </div>
-      ))}
-      <Button variant="secondary" size="sm" className="mt-2" onClick={() => setLines((ls) => [...ls, { desc: "", qty: 1, pu: 0 }])}>
-        <i className="fas fa-plus" /> Ajouter ligne
-      </Button>
 
       <div className="bg-sand rounded-xl p-4 mt-4 space-y-2">
         <div className="flex justify-between text-[13px]"><span>Coût total</span><span className="font-semibold">{formatTND(cout, 0)}</span></div>
@@ -96,8 +149,17 @@ export function CreatePkgModal({ open, onClose }: { open: boolean; onClose: () =
           </div>
         </div>
         <div className="flex justify-between text-[16px] font-bold text-navy border-t-2 border-border pt-2.5 mt-1">
-          <span>Prix de vente suggéré</span><span className="text-teal">{formatTND(prixSuggere, 0)}</span>
+          <span>Prix de vente suggéré</span>
+          <span className="text-teal">{prixSuggere > 0 ? formatTND(prixSuggere, 0) : "—"}</span>
         </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={prixSuggere <= 0}
+          onClick={() => setForm((f) => ({ ...f, price_sale: prixSuggere }))}
+        >
+          <i className="fas fa-magic" /> Appliquer le prix suggéré
+        </Button>
       </div>
     </Modal>
   );

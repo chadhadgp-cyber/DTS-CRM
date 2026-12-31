@@ -1,25 +1,73 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { KpiCard } from "../../components/ui/KpiCard";
 import { useTopbarActions } from "../../components/layout/topbarContext";
 import { Button } from "../../components/ui/Button";
 import { Modal } from "../../components/ui/Modal";
-import { Field, FormGrid, Input, Select } from "../../components/ui/Input";
 import { useToast } from "../../components/ui/Toast";
-import { DOCS, DOC_KPIS, nextDocId } from "./data";
+import { apiFetch } from "../../lib/api";
+import { formatTND } from "../../lib/format";
+import type { ApiAgence, Paginated } from "../../lib/types";
+import { useAuth } from "../../lib/auth";
+import {
+  convertQuote, createQuote, deleteInvoice, deleteQuote,
+  fetchDoc, fetchDocs, fetchFullDoc, fetchInvoiceStats, fetchQuoteStats,
+  updateInvoice, updateQuote, type DocPayload, type DocStats,
+} from "./api";
 import type { Doc } from "./types";
 import { DocTable } from "./components/DocTable";
 import { DocEditorModal, type DocDraft } from "./components/DocEditorModal";
 import { DocPreview } from "./components/DocPreview";
+import { PaymentModal } from "../payments/components/PaymentModal";
+import type { Client } from "../clients/types";
 
 export default function DevisPage() {
   const toast = useToast();
-  const [docs, setDocs] = useState<Doc[]>(DOCS);
+  const { user } = useAuth();
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [stats, setStats] = useState<{ quotes?: DocStats; invoices?: DocStats }>({});
+  const [agence, setAgence] = useState<ApiAgence | null>(null);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [editor, setEditor] = useState<{ open: boolean; doc: Doc | null; key: number }>({ open: false, doc: null, key: 0 });
   const [preview, setPreview] = useState<Doc | null>(null);
-  const [convertTarget, setConvertTarget] = useState<Doc | null>(null);
-  const [convertForm, setConvertForm] = useState({ date: "", due: "", cond: "30 jours" });
+  const [saving, setSaving] = useState(false);
+  const [payTarget, setPayTarget] = useState<Doc | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [docsRes, qs, is] = await Promise.all([
+        fetchDocs(),
+        fetchQuoteStats().catch(() => undefined),
+        fetchInvoiceStats().catch(() => undefined),
+      ]);
+      setDocs(docsRes);
+      setStats({ quotes: qs, invoices: is });
+    } catch {
+      toast.error("Erreur lors du chargement des documents");
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    load();
+    apiFetch<Paginated<Client>>("/clients", { params: { per_page: 200 } })
+      .then((r) => setClients(r.data)).catch(() => {});
+    if (user?.agence_id) {
+      apiFetch<{ agence: ApiAgence }>(`/agences/${user.agence_id}`)
+        .then((r) => setAgence(r.agence)).catch(() => {});
+    }
+  }, [load, user?.agence_id]);
+
+  const kpis = [
+    { label: "Devis envoyés", value: String(stats.quotes?.by_status?.sent?.count ?? 0), icon: "fa-file-alt", tone: "blue" as const },
+    { label: "Devis acceptés", value: String(stats.quotes?.by_status?.accepted?.count ?? 0), icon: "fa-check-circle", tone: "teal" as const },
+    { label: "Facturé TTC", value: formatTND(stats.invoices?.total_billed ?? 0, 0), icon: "fa-file-invoice-dollar", tone: "gold" as const },
+    { label: "Reste à encaisser", value: formatTND(stats.invoices?.total_remaining ?? 0, 0), icon: "fa-money-bill-wave", tone: "rose" as const },
+  ];
 
   useTopbarActions(
     <Button variant="primary" size="sm" onClick={() => setEditor({ open: true, doc: null, key: Date.now() })}>
@@ -27,83 +75,137 @@ export default function DevisPage() {
     </Button>,
   );
 
-  const openEdit = (d: Doc) => setEditor({ open: true, doc: d, key: Date.now() });
+  const draftToPayload = (d: DocDraft): DocPayload => ({
+    client_id: d.clientId!,
+    issue_date: d.date || undefined,
+    valid_until: d.due || undefined,
+    due_date: d.due || undefined,
+    discount_percent: d.remise,
+    tva_rate: d.tva,
+    notes: d.notes || null,
+    terms: d.terms || null,
+    lines: d.lines.map((l, i) => ({
+      description: l.desc,
+      quantity: l.qty,
+      unit: l.unit ?? null,
+      unit_price_ht: l.pu,
+      discount_percent: l.discount ?? 0,
+      sort_order: i,
+    })),
+  });
 
-  const saveDoc = (draft: DocDraft) => {
-    if (editor.doc) {
-      setDocs((prev) =>
-        prev.map((d) => (d.id === editor.doc!.id ? { ...d, ...draft } : d)),
-      );
-      toast.success("Document enregistré avec succès.");
-    } else {
-      const id = nextDocId(docs, "Devis");
-      const newDoc: Doc = { ...draft, id, type: "Devis", statut: "En attente", convertedTo: null };
-      setDocs((prev) => [newDoc, ...prev]);
-      toast.success("Devis créé avec succès.");
-      setEditor({ open: false, doc: newDoc, key: Date.now() });
+  const saveDoc = async (draft: DocDraft) => {
+    setSaving(true);
+    try {
+      if (editor.doc) {
+        const payload = draftToPayload(draft);
+        if (editor.doc.kind === "quote") {
+          const { valid_until, due_date, ...rest } = payload;
+          await updateQuote(editor.doc.id, { ...rest, valid_until });
+        } else {
+          const { valid_until, ...rest } = payload;
+          await updateInvoice(editor.doc.id, { ...rest, due_date: draft.due || undefined });
+        }
+        toast.success("Document enregistré");
+      } else {
+        const res = await createQuote(draftToPayload(draft));
+        toast.success(`Devis ${res.quote.number} créé`);
+        setEditor({ open: false, doc: null, key: Date.now() });
+      }
+      await load();
+      if (editor.doc) {
+        const fresh = await fetchDoc(editor.doc.kind, editor.doc.id);
+        setEditor((e) => ({ ...e, doc: fresh }));
+      }
+    } catch {
+      toast.error("Échec de l'enregistrement");
+    } finally {
+      setSaving(false);
     }
   };
 
-  const previewDraft = (draft: DocDraft, baseId: string | null) => {
-    const base = baseId ? docs.find((d) => d.id === baseId) : undefined;
+  const openEdit = async (d: Doc) => {
+    const full = await fetchFullDoc(d).catch(() => d);
+    setEditor({ open: true, doc: full, key: Date.now() });
+  };
+
+  const previewDraft = (draft: DocDraft, base: Doc | null) => {
+    const client = clients.find((c) => c.id === draft.clientId);
     setPreview({
-      id: base?.id ?? "APERÇU",
+      key: base?.key ?? "preview",
+      kind: base?.kind ?? "quote",
       type: base?.type ?? "Devis",
-      statut: base?.statut ?? "En attente",
+      id: base?.id ?? 0,
+      number: base?.number ?? "APERÇU",
+      client: client?.name ?? base?.client ?? "—",
+      clientId: draft.clientId,
+      clientEmail: client?.email ?? null,
+      clientPhone: client?.phone ?? null,
+      date: draft.date,
+      due: draft.due,
+      tva: draft.tva,
+      remise: draft.remise,
+      statut: base?.statut ?? "Brouillon",
+      statusValue: base?.statusValue ?? "draft",
       convertedTo: base?.convertedTo ?? null,
-      ...draft,
+      lines: draft.lines,
+      notes: draft.notes,
+      terms: draft.terms || null,
+      totals: { ht: 0, discount: 0, tva: 0, ttc: 0 },
+      agent: base?.agent ?? null,
+      createdAt: null,
     });
   };
 
-  const startConvert = (d: Doc) => {
-    setConvertTarget(d);
-    const today = new Date().toISOString().slice(0, 10);
-    const due = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-    setConvertForm({ date: today, due, cond: "30 jours" });
+  const convert = async (d: Doc) => {
+    if (!confirm(`Convertir le devis ${d.number} en facture ?`)) return;
+    try {
+      const res = await convertQuote(d.id);
+      toast.success(`Facture ${res.invoice.number} créée`);
+      setEditor((e) => ({ ...e, open: false }));
+      await load();
+    } catch {
+      toast.error("Conversion impossible");
+    }
   };
 
-  const doConvert = () => {
-    if (!convertTarget) return;
-    const newId = nextDocId(docs, "Facture");
-    const invoice: Doc = {
-      ...convertTarget,
-      id: newId,
-      type: "Facture",
-      date: convertForm.date,
-      due: convertForm.due,
-      statut: "Impayé",
-      convertedTo: null,
-      notes: `${convertTarget.notes ? convertTarget.notes + "\n" : ""}Converti depuis ${convertTarget.id}.`,
-    };
-    setDocs((prev) => [
-      invoice,
-      ...prev.map((d) =>
-        d.id === convertTarget.id ? { ...d, statut: "Accepté" as const, convertedTo: newId } : d,
-      ),
-    ]);
-    setConvertTarget(null);
-    toast.success(`Devis converti — Facture ${newId} créée.`);
-    setPreview(invoice);
+  const removeDoc = async (d: Doc) => {
+    if (!confirm(`Supprimer ${d.type.toLowerCase()} ${d.number} ?`)) return;
+    try {
+      if (d.kind === "quote") await deleteQuote(d.id);
+      else await deleteInvoice(d.id);
+      toast.success("Document supprimé");
+      setEditor((e) => ({ ...e, open: false }));
+      await load();
+    } catch {
+      toast.error("Suppression impossible (document non brouillon ou avec paiements)");
+    }
   };
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {DOC_KPIS.map((k) => (
+        {kpis.map((k) => (
           <KpiCard key={k.label} label={k.label} value={k.value} icon={k.icon} tone={k.tone} />
         ))}
       </div>
 
-      <DocTable
-        docs={docs}
-        filter={filter}
-        search={search}
-        onFilter={setFilter}
-        onSearch={setSearch}
-        onEdit={openEdit}
-        onPreview={(d) => setPreview(d)}
-        onConvert={(d) => { openEdit(d); }}
-      />
+      {loading ? (
+        <div className="bg-white rounded-panel border border-line py-10 text-center text-muted text-sm">Chargement…</div>
+      ) : (
+        <DocTable
+          docs={docs}
+          filter={filter}
+          search={search}
+          onFilter={setFilter}
+          onSearch={setSearch}
+          onEdit={openEdit}
+          onPreview={(d) => setPreview(d)}
+          onConvert={(d) => { void convert(d); }}
+          onPay={(d) => setPayTarget(d)}
+          onDelete={(d) => { void removeDoc(d); }}
+        />
+      )}
 
       <DocEditorModal
         key={editor.key}
@@ -112,7 +214,9 @@ export default function DevisPage() {
         onClose={() => setEditor((e) => ({ ...e, open: false }))}
         onSave={saveDoc}
         onPreview={previewDraft}
-        onConvert={(d) => { setEditor((e) => ({ ...e, open: false })); startConvert(d); }}
+        onConvert={(d) => { void convert(d); }}
+        onChanged={load}
+        saving={saving}
       />
 
       <Modal
@@ -125,53 +229,24 @@ export default function DevisPage() {
             <Button variant="secondary" onClick={() => { if (preview) window.print(); }}>
               <i className="fas fa-print" /> Imprimer
             </Button>
-            <Button variant="secondary" onClick={() => toast.info("Génération PDF en cours…")}>
-              <i className="fas fa-file-pdf" /> PDF
-            </Button>
           </div>
         }
       >
-        {preview && <DocPreview doc={preview} />}
+        {preview && <DocPreview doc={preview} agence={agence} />}
       </Modal>
 
-      <Modal
-        open={convertTarget !== null}
-        onClose={() => setConvertTarget(null)}
-        title="Convertir en facture"
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-2 w-full">
-            <Button variant="secondary" onClick={() => setConvertTarget(null)}>Annuler</Button>
-            <Button variant="success" onClick={doConvert}><i className="fas fa-check" /> Confirmer la conversion</Button>
-          </div>
-        }
-      >
-        <div className="text-center py-3 pb-5">
-          <div className="text-[44px] mb-3">🧾</div>
-          <div className="text-[15px] font-semibold text-navy mb-2">
-            Convertir <span className="text-teal">{convertTarget?.id}</span> en facture ?
-          </div>
-          <div className="text-[13px] text-muted">
-            Le devis sera marqué <b>Accepté</b> et une facture correspondante sera créée.
-            Cette action est irréversible.
-          </div>
-        </div>
-        <FormGrid>
-          <Field label="Date de facturation">
-            <Input type="date" value={convertForm.date} onChange={(e) => setConvertForm((f) => ({ ...f, date: e.target.value }))} />
-          </Field>
-          <Field label="Échéance paiement">
-            <Input type="date" value={convertForm.due} onChange={(e) => setConvertForm((f) => ({ ...f, due: e.target.value }))} />
-          </Field>
-          <Field label="Conditions de paiement">
-            <Select value={convertForm.cond} onChange={(e) => setConvertForm((f) => ({ ...f, cond: e.target.value }))}>
-              <option>Paiement immédiat</option>
-              <option>30 jours</option>
-              <option>60 jours</option>
-            </Select>
-          </Field>
-        </FormGrid>
-      </Modal>
+      {payTarget && (
+        <PaymentModal
+          open
+          payableType="invoice"
+          payableId={payTarget.id}
+          remaining={payTarget.totals.remaining ?? payTarget.totals.ttc}
+          payableLabel={payTarget.number}
+          onClose={() => setPayTarget(null)}
+          onSaved={load}
+        />
+      )}
+
     </div>
   );
 }

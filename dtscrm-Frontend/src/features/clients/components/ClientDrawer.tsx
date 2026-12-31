@@ -10,6 +10,8 @@ import { formatTND } from "../../../lib/format";
 import { useToast } from "../../../components/ui/Toast";
 import { statusTone } from "../data";
 import { updateClient } from "../api";
+import { fetchReservations } from "../../reservations/api";
+import type { Reservation } from "../../reservations/types";
 import type { Client } from "../types";
 
 interface ClientDrawerProps {
@@ -27,15 +29,30 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+/** Normalise un numéro pour wa.me : chiffres uniquement, +216 par défaut (Tunisie) */
+function whatsappUrl(phone: string | null): string | null {
+  if (!phone) return null;
+  let digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("0")) digits = `216${digits.slice(1)}`;
+  if (!digits.startsWith("216") && digits.length === 8) digits = `216${digits}`;
+  if (digits.length < 8) return null;
+  return `https://wa.me/${digits}`;
+}
+
 export function ClientDrawer({ client, onClose, onUpdated }: ClientDrawerProps) {
   const navigate = useNavigate();
   const toast = useToast();
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [trips, setTrips] = useState<Reservation[]>([]);
 
   useEffect(() => {
     if (!client) return;
     setNote(client.notes ?? "");
+    fetchReservations({ client_id: client.id, per_page: 20 })
+      .then((r) => setTrips(r.data))
+      .catch(() => setTrips([]));
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -97,10 +114,27 @@ export function ClientDrawer({ client, onClose, onUpdated }: ClientDrawerProps) 
 
         {/* Actions */}
         <div className="flex gap-2 px-6 py-4">
-          <Button variant="secondary" icon="fa-phone" className="flex-1" disabled={!client.tel} onClick={() => toast.info(`Appel vers ${client.tel}`)}>
+          <Button
+            variant="secondary"
+            icon="fa-phone"
+            className="flex-1"
+            disabled={!whatsappUrl(client.tel)}
+            onClick={() => {
+              const url = whatsappUrl(client.tel);
+              if (url) window.open(url, "_blank", "noopener,noreferrer");
+            }}
+          >
             Appeler
           </Button>
-          <Button variant="secondary" icon="fa-envelope" className="flex-1" disabled={!client.email} onClick={() => toast.info(`Email à ${client.email}`)}>
+          <Button
+            variant="secondary"
+            icon="fa-envelope"
+            className="flex-1"
+            disabled={!client.email}
+            onClick={() => {
+              if (client.email) window.location.href = `mailto:${client.email}`;
+            }}
+          >
             Email
           </Button>
           <Button
@@ -133,16 +167,33 @@ export function ClientDrawer({ client, onClose, onUpdated }: ClientDrawerProps) 
           <InfoRow label="Dernier contact" value={client.date} />
         </div>
 
-        {/* Voyages — alimenté par le module Réservations (phase 1, étape 4) */}
+        {/* Voyages — alimenté par le module Réservations */}
         <div className="px-6 py-4 border-b border-line">
           <div className="text-[11px] font-bold uppercase tracking-[0.8px] text-muted mb-3">Historique voyages</div>
-          {client.voyages === 0 ? (
+          {trips.length === 0 ? (
             <div className="text-[12.5px] text-muted bg-sand rounded-lg p-3">
               Aucun voyage pour le moment. L'historique apparaîtra avec les réservations.
             </div>
           ) : (
-            <div className="text-[12.5px] text-muted bg-sand rounded-lg p-3">
-              {client.voyages} voyage(s) — détail disponible dans le module Réservations.
+            <div className="space-y-2">
+              {trips.map((t) => (
+                <div key={t.id} className="text-[12.5px] bg-sand rounded-lg p-3">
+                  <div className="flex justify-between items-center">
+                    <span className="font-semibold text-navy">{t.destination ?? t.package?.name ?? "Voyage"}</span>
+                    <span className="font-mono text-[11px] text-muted">{t.number}</span>
+                  </div>
+                  <div className="text-muted mt-0.5">
+                    {t.departure_date ? `${t.departure_date} → ${t.return_date ?? "?"}` : "Dates à définir"}
+                    {" · "}{t.travelers_count} voyageur{t.travelers_count > 1 ? "s" : ""}
+                    {" · "}<span className="font-semibold text-teal">{formatTND(t.total_amount, 0)}</span>
+                  </div>
+                  <div className="text-[11px] mt-1">
+                    <Badge tone={t.status === "cancelled" ? "cancelled" : t.status === "completed" || t.status === "confirmed" ? "confirmed" : "pending"}>
+                      {t.status_label}
+                    </Badge>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

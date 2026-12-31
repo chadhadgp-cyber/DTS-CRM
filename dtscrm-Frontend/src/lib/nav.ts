@@ -28,8 +28,8 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Principal",
     items: [
       { to: "/", label: "Tableau de bord", title: "Tableau de bord", icon: "fa-th-large", action: { label: "Nouveau client", icon: "fa-plus" } },
-      { to: "/clients", label: "Clients", title: "Clients", icon: "fa-users", badge: 248, action: { label: "Nouveau client", icon: "fa-plus" } },
-      { to: "/pipeline", label: "Pipeline", title: "Pipeline des ventes", icon: "fa-chart-line", badge: 12, action: { label: "Opportunité", icon: "fa-plus" } },
+      { to: "/clients", label: "Clients", title: "Clients", icon: "fa-users", action: { label: "Nouveau client", icon: "fa-plus" } },
+      { to: "/pipeline", label: "Pipeline", title: "Pipeline des ventes", icon: "fa-chart-line", action: { label: "Opportunité", icon: "fa-plus" } },
       { to: "/reservations", label: "Réservations", title: "Réservations", icon: "fa-plane-departure", action: { label: "Réservation", icon: "fa-plus" } },
       { to: "/destinations", label: "Destinations", title: "Destinations", icon: "fa-map-marked-alt", action: { label: "Destination", icon: "fa-plus" } },
     ],

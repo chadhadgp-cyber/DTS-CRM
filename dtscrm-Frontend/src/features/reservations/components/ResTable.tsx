@@ -1,33 +1,37 @@
-import { formatTND, formatTndShort } from "../../../lib/format";
-import { statusTone } from "../../../lib/status";
-import { Avatar } from "../../../components/ui/Avatar";
+import { formatDate, formatTND, formatTndShort } from "../../../lib/format";
 import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
+import { Avatar } from "../../../components/ui/Avatar";
 import { ProgressBar } from "../../../components/ui/ProgressBar";
-import type { Reservation } from "../types";
+import type { Reservation, ResStatus } from "../types";
+import { RES_STATUS_LABELS } from "../types";
 
 interface Props {
   reservations: Reservation[];
   filter: string;
   onFilterChange: (f: string) => void;
+  onView: (r: Reservation) => void;
+  onPay: (r: Reservation) => void;
 }
 
-const PAGE_SIZE = 6;
+const STATUS_TONE: Record<ResStatus, "confirmed" | "pending" | "cancelled" | "muted"> = {
+  pending: "pending",
+  confirmed: "confirmed",
+  in_progress: "pending",
+  completed: "confirmed",
+  cancelled: "cancelled",
+};
 
-function ResRowActions() {
-  return (
-    <div className="flex gap-1 justify-end">
-      <Button variant="ghost" size="sm" title="Voir la réservation"><i className="fas fa-eye" /></Button>
-      <Button variant="ghost" size="sm" title="Modifier"><i className="fas fa-pen" /></Button>
-      <Button variant="ghost" size="sm" title="Appeler le client"><i className="fas fa-phone" /></Button>
-    </div>
-  );
+function payStatus(r: Reservation): string {
+  if (r.total_amount <= 0) return "—";
+  if (r.paid_amount >= r.total_amount) return "Payé intégralement";
+  if (r.paid_amount > 0) return "Acompte versé";
+  return "Non payé";
 }
 
-export function ResTable({ reservations, filter, onFilterChange }: Props) {
-  const filtered = reservations.filter((r) => filter === "all" || r.statut === filter);
-
-  const total = filtered.reduce((s, r) => s + r.montant, 0);
+export function ResTable({ reservations, filter, onFilterChange, onView, onPay }: Props) {
+  const filtered = reservations.filter((r) => filter === "all" || r.status === filter);
+  const total = filtered.reduce((s, r) => s + r.total_amount, 0);
 
   return (
     <div className="bg-white rounded-xl border border-border shadow-sm">
@@ -39,19 +43,17 @@ export function ResTable({ reservations, filter, onFilterChange }: Props) {
       <div className="px-5 py-3.5 border-b border-border">
         <div className="flex flex-wrap gap-2">
           {[
-            { key: "all", label: "Toutes (87)" },
-            { key: "Confirmée", label: "✅ Confirmées" },
-            { key: "En attente", label: "⏳ En attente" },
-            { key: "Départ imminent", label: "🛫 Départ imminent" },
-            { key: "Annulée", label: "❌ Annulées" },
+            { key: "all", label: `Toutes (${reservations.length})` },
+            ...(Object.keys(RES_STATUS_LABELS) as ResStatus[]).map((s) => ({
+              key: s,
+              label: RES_STATUS_LABELS[s],
+            })),
           ].map((f) => (
             <button
               key={f.key}
               onClick={() => onFilterChange(f.key)}
               className={`px-3 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors ${
-                filter === f.key
-                  ? "bg-navy text-white"
-                  : "bg-sand text-text hover:bg-border/50"
+                filter === f.key ? "bg-navy text-white" : "bg-sand text-text hover:bg-border/50"
               }`}
             >
               {f.label}
@@ -63,49 +65,35 @@ export function ResTable({ reservations, filter, onFilterChange }: Props) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[11.5px] uppercase tracking-wide text-muted border-b border-border">
-              <th className="px-5 py-3 font-semibold">N° Résa</th>
-              <th className="px-3 py-3 font-semibold">Client</th>
-              <th className="px-3 py-3 font-semibold">Destination</th>
-              <th className="px-3 py-3 font-semibold">Dates</th>
-              <th className="px-3 py-3 font-semibold">Voyageurs</th>
-              <th className="px-3 py-3 font-semibold">Montant</th>
-              <th className="px-3 py-3 font-semibold w-40">Paiement</th>
-              <th className="px-3 py-3 font-semibold">Statut</th>
-              <th className="px-3 py-3" />
+              {["N° Résa", "Client", "Destination", "Dates", "Voyageurs", "Montant", "Paiement", "Statut", ""].map((h) => (
+                <th key={h} className="px-3 py-3 font-semibold">{h}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {filtered.slice(0, PAGE_SIZE).map((r) => {
-              const pct = r.montant > 0 ? Math.round((r.montantPaye / r.montant) * 100) : 0;
+            {filtered.map((r) => {
+              const pct = r.total_amount > 0 ? Math.round((r.paid_amount / r.total_amount) * 100) : 0;
+              const dates = r.departure_date
+                ? `${formatDate(r.departure_date)}${r.return_date ? ` → ${formatDate(r.return_date)}` : ""}`
+                : "Dates à définir";
               return (
                 <tr key={r.id} className="border-b border-border/60 last:border-0 hover:bg-sand/40 transition-colors">
-                  <td className="px-5 py-3.5">
-                    <span className="font-mono text-[12px] font-semibold text-navy bg-sand px-2 py-0.5 rounded">
-                      {r.id}
-                    </span>
+                  <td className="px-3 py-3.5">
+                    <span className="font-mono text-[12px] font-semibold text-navy bg-sand px-2 py-0.5 rounded">{r.number}</span>
                   </td>
                   <td className="px-3 py-3.5">
                     <div className="flex items-center gap-2.5">
-                      <Avatar name={r.client} size="sm" className="!rounded-full" />
-                      <span className="font-medium text-navy text-[13.5px]">{r.client}</span>
-                    </div>
-                  </td>
-                  <td className="px-3 py-3.5">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-[15px] shrink-0"
-                        style={{ background: r.destinationGradient }}
-                      >
-                        {r.destinationEmoji}
+                      <Avatar name={r.client?.name ?? "?"} size="sm" className="!rounded-full" />
+                      <div>
+                        <div className="font-medium text-navy text-[13.5px]">{r.client?.name ?? "—"}</div>
+                        {r.package && <div className="text-[10.5px] text-muted">{r.package.name}</div>}
                       </div>
-                      <span className="text-[13px]">{r.destination}</span>
                     </div>
                   </td>
-                  <td className="px-3 py-3.5 text-[12.5px] text-text-muted whitespace-nowrap">{r.dates}</td>
-                  <td className="px-3 py-3.5 text-[12.5px]">{r.voyageurLabel}</td>
-                  <td className="px-3 py-3.5 font-semibold text-navy whitespace-nowrap">
-                    {formatTND(r.montant)}
-                  </td>
+                  <td className="px-3 py-3.5 text-[13px]">{r.destination ?? "—"}</td>
+                  <td className="px-3 py-3.5 text-[12.5px] text-text-muted whitespace-nowrap">{dates}</td>
+                  <td className="px-3 py-3.5 text-[12.5px]">{r.travelers_count} voyageur{r.travelers_count > 1 ? "s" : ""}</td>
+                  <td className="px-3 py-3.5 font-semibold text-navy whitespace-nowrap">{formatTND(r.total_amount)}</td>
                   <td className="px-3 py-3.5">
                     <div className="space-y-1">
                       <ProgressBar
@@ -113,14 +101,23 @@ export function ResTable({ reservations, filter, onFilterChange }: Props) {
                         color={pct === 100 ? "var(--color-teal)" : pct > 0 ? "var(--color-gold)" : "var(--color-border)"}
                         showLabel
                       />
-                      <span className="text-[10.5px] text-muted block">{r.payStatus}</span>
+                      <span className="text-[10.5px] text-muted block">{payStatus(r)}</span>
                     </div>
                   </td>
                   <td className="px-3 py-3.5">
-                    <Badge tone={statusTone(r.statut)}>{r.statut}</Badge>
+                    <Badge tone={STATUS_TONE[r.status]}>{r.status_label}</Badge>
                   </td>
                   <td className="px-3 py-3.5">
-                    <ResRowActions />
+                    <div className="flex gap-1 justify-end">
+                      {r.remaining > 0 && r.status !== "cancelled" && (
+                        <Button variant="ghost" size="sm" title="Encaisser" onClick={() => onPay(r)}>
+                          <i className="fas fa-money-bill-wave text-success" />
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" title="Voir la réservation" onClick={() => onView(r)}>
+                        <i className="fas fa-eye" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -145,14 +142,7 @@ export function ResTable({ reservations, filter, onFilterChange }: Props) {
         </table>
       </div>
       <div className="flex items-center justify-between px-5 py-3.5 border-t border-border">
-        <span className="text-[12.5px] text-muted">
-          Affichage 1–{Math.min(PAGE_SIZE, filtered.length)} sur {filtered.length} réservations
-        </span>
-        <div className="flex gap-1">
-          <Button variant="secondary" size="sm"><i className="fas fa-chevron-left" /></Button>
-          <Button variant="primary" size="sm">1</Button>
-          <Button variant="secondary" size="sm"><i className="fas fa-chevron-right" /></Button>
-        </div>
+        <span className="text-[12.5px] text-muted">{filtered.length} réservation{filtered.length > 1 ? "s" : ""}</span>
       </div>
     </div>
   );

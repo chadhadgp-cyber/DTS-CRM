@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { cn, initials } from "../../lib/utils";
 import { NAV_SECTIONS } from "../../lib/nav";
 import { useAuth } from "../../lib/auth";
+import { apiFetch } from "../../lib/api";
+import type { Paginated } from "../../lib/types";
 import { UserProfileModal } from "./UserProfileModal";
 
 interface SidebarProps {
@@ -10,9 +12,39 @@ interface SidebarProps {
   onNavigate?: () => void;
 }
 
+/** Badges dynamiques : totaux réels depuis l'API */
+function useNavBadges(isAuthenticated: boolean): Record<string, number> {
+  const [badges, setBadges] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const [clients, leads] = await Promise.all([
+          apiFetch<Paginated<unknown>>("/clients", { params: { per_page: 1 } }),
+          apiFetch<Paginated<unknown>>("/leads", { params: { per_page: 1 } }),
+        ]);
+        if (!cancelled) {
+          setBadges({ "/clients": clients.total, "/pipeline": leads.total });
+        }
+      } catch {
+        // Silencieux : les badges statiques restent en fallback
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
+
+  return badges;
+}
+
 export function Sidebar({ open, onNavigate }: SidebarProps) {
   const [collapsed] = useState(false); // prêt pour un mode compact futur
   const { user, isAuthenticated, logout } = useAuth();
+  const badges = useNavBadges(isAuthenticated);
   const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -77,7 +109,9 @@ export function Sidebar({ open, onNavigate }: SidebarProps) {
                 >
                   <i className={cn("fas w-[18px] text-center text-sm", item.icon)} />
                   <span className="truncate">{item.label}</span>
-                  {item.badge !== undefined && (
+                  {(() => {
+                    const badge = badges[item.to] ?? item.badge;
+                    return badge !== undefined ? (
                     <span
                       className={cn(
                         "ml-auto text-[10px] font-bold px-1.5 py-px rounded-full",
@@ -86,9 +120,10 @@ export function Sidebar({ open, onNavigate }: SidebarProps) {
                           : "bg-gold text-navy",
                       )}
                     >
-                      {item.badge}
+                      {badge}
                     </span>
-                  )}
+                    ) : null;
+                  })()}
                 </NavLink>
               ))}
             </div>

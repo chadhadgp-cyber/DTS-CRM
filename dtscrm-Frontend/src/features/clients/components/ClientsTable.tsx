@@ -13,6 +13,17 @@ import type { Paginated } from "../../../lib/types";
 
 type Column<T> = DataTableProps<T>["columns"][number];
 
+/** Normalise un numéro pour wa.me : chiffres uniquement, +216 par défaut (Tunisie) */
+function whatsappUrl(phone: string | null): string | null {
+  if (!phone) return null;
+  let digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("0")) digits = `216${digits.slice(1)}`;
+  if (!digits.startsWith("216") && digits.length === 8) digits = `216${digits}`;
+  if (digits.length < 8) return null;
+  return `https://wa.me/${digits}`;
+}
+
 interface ClientsTableProps {
   clients: Client[];
   loading?: boolean;
@@ -102,8 +113,11 @@ export function ClientsTable({ clients, loading, pagination, onPageChange, onOpe
               icon="fa-phone"
               className="!px-0 w-[30px] h-[30px] !rounded-lg"
               title="Appeler"
-              disabled={!c.tel}
-              onClick={() => toast.info(`Appel vers ${c.tel}`)}
+              disabled={!whatsappUrl(c.tel)}
+              onClick={() => {
+                const url = whatsappUrl(c.tel);
+                if (url) window.open(url, "_blank", "noopener,noreferrer");
+              }}
             />
             <Button
               variant="secondary"
@@ -112,7 +126,9 @@ export function ClientsTable({ clients, loading, pagination, onPageChange, onOpe
               className="!px-0 w-[30px] h-[30px] !rounded-lg"
               title="Email"
               disabled={!c.email}
-              onClick={() => toast.info(`Email à ${c.email}`)}
+              onClick={() => {
+                if (c.email) window.location.href = `mailto:${c.email}`;
+              }}
             />
             <Button
               variant="secondary"

@@ -4,7 +4,14 @@ use App\Http\Controllers\Api\ActivityLogController;
 use App\Http\Controllers\Api\AgenceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ClientController;
+use App\Http\Controllers\Api\DestinationController;
+use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\LeadController;
+use App\Http\Controllers\Api\PackageController;
+use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\QuoteController;
+use App\Http\Controllers\Api\ReservationController;
+use App\Http\Controllers\Api\SupplierController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -89,6 +96,109 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware('role:superadmin,admin,manager')->group(function () {
         Route::delete('/leads/{lead}', [LeadController::class, 'destroy']);
+    });
+
+    /*
+    | Catalogues (destinations, fournisseurs, packages) : lecture pour tous,
+    | écriture pour admin/manager/agent
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::apiResource('destinations', DestinationController::class)->only(['index', 'show']);
+        Route::apiResource('suppliers', SupplierController::class)->only(['index', 'show']);
+        Route::apiResource('packages', PackageController::class)->only(['index', 'show']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('destinations', [DestinationController::class, 'store']);
+        Route::put('destinations/{destination}', [DestinationController::class, 'update']);
+        Route::patch('destinations/{destination}', [DestinationController::class, 'update']);
+        Route::delete('destinations/{destination}', [DestinationController::class, 'destroy']);
+
+        Route::post('suppliers', [SupplierController::class, 'store']);
+        Route::put('suppliers/{supplier}', [SupplierController::class, 'update']);
+        Route::patch('suppliers/{supplier}', [SupplierController::class, 'update']);
+        Route::delete('suppliers/{supplier}', [SupplierController::class, 'destroy']);
+
+        Route::post('packages', [PackageController::class, 'store']);
+        Route::put('packages/{package}', [PackageController::class, 'update']);
+        Route::patch('packages/{package}', [PackageController::class, 'update']);
+        Route::delete('packages/{package}', [PackageController::class, 'destroy']);
+    });
+
+    /*
+    | Devis : lecture pour tous, écriture pour admin/manager/agent
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::get('/quotes', [QuoteController::class, 'index']);
+        Route::get('/quotes/stats', [QuoteController::class, 'stats']);
+        Route::get('/quotes/{quote}', [QuoteController::class, 'show']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('/quotes', [QuoteController::class, 'store']);
+        Route::put('/quotes/{quote}', [QuoteController::class, 'update']);
+        Route::patch('/quotes/{quote}', [QuoteController::class, 'update']);
+        Route::post('/quotes/{quote}/status', [QuoteController::class, 'updateStatus']);
+        Route::post('/quotes/{quote}/convert', [QuoteController::class, 'convertToInvoice']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager')->group(function () {
+        Route::delete('/quotes/{quote}', [QuoteController::class, 'destroy']);
+    });
+
+    /*
+    | Factures : lecture pour tous, écriture pour admin/manager/agent
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::get('/invoices', [InvoiceController::class, 'index']);
+        Route::get('/invoices/stats', [InvoiceController::class, 'stats']);
+        Route::get('/invoices/{invoice}', [InvoiceController::class, 'show']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('/invoices', [InvoiceController::class, 'store']);
+        Route::put('/invoices/{invoice}', [InvoiceController::class, 'update']);
+        Route::patch('/invoices/{invoice}', [InvoiceController::class, 'update']);
+        Route::post('/invoices/{invoice}/status', [InvoiceController::class, 'updateStatus']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager')->group(function () {
+        Route::delete('/invoices/{invoice}', [InvoiceController::class, 'destroy']);
+    });
+
+    /*
+    | Réservations : lecture pour tous, écriture pour admin/manager/agent
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::get('/reservations', [ReservationController::class, 'index']);
+        Route::get('/reservations/stats', [ReservationController::class, 'stats']);
+        Route::get('/reservations/{reservation}', [ReservationController::class, 'show']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('/reservations', [ReservationController::class, 'store']);
+        Route::put('/reservations/{reservation}', [ReservationController::class, 'update']);
+        Route::patch('/reservations/{reservation}', [ReservationController::class, 'update']);
+        Route::post('/reservations/{reservation}/status', [ReservationController::class, 'updateStatus']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager')->group(function () {
+        Route::delete('/reservations/{reservation}', [ReservationController::class, 'destroy']);
+    });
+
+    /*
+    | Paiements (polymorphes : facture ou réservation)
+    */
+    Route::middleware('role:superadmin,admin,manager,agent,readonly')->group(function () {
+        Route::get('/payments', [PaymentController::class, 'index']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager,agent')->group(function () {
+        Route::post('/payments', [PaymentController::class, 'store']);
+    });
+
+    Route::middleware('role:superadmin,admin,manager')->group(function () {
+        Route::delete('/payments/{payment}', [PaymentController::class, 'destroy']);
     });
 
     /*

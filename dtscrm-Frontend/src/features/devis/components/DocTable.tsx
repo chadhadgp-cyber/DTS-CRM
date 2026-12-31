@@ -1,14 +1,24 @@
-import { formatDate } from "../../../lib/format";
-import { formatTND } from "../../../lib/format";
+import { formatDate, formatTND } from "../../../lib/format";
 import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
-import { calcDoc, type Doc } from "../types";
+import type { Doc } from "../types";
 
-const STATUS_TONE: Record<string, "confirmed" | "pending" | "cancelled"> = {
-  Payée: "confirmed",
-  Accepté: "confirmed",
-  "En attente": "pending",
-  Impayé: "cancelled",
+const STATUS_TONE: Record<string, "confirmed" | "pending" | "cancelled" | "muted"> = {
+  draft: "muted",
+  brouillon: "muted",
+  sent: "pending",
+  envoyé: "pending",
+  accepted: "confirmed",
+  accepté: "confirmed",
+  refused: "cancelled",
+  refusé: "cancelled",
+  expired: "cancelled",
+  expiré: "cancelled",
+  partially_paid: "pending",
+  paid: "confirmed",
+  payée: "confirmed",
+  cancelled: "cancelled",
+  annulée: "cancelled",
 };
 
 interface Props {
@@ -20,17 +30,24 @@ interface Props {
   onEdit: (d: Doc) => void;
   onPreview: (d: Doc) => void;
   onConvert: (d: Doc) => void;
+  onPay: (d: Doc) => void;
+  onDelete: (d: Doc) => void;
 }
 
-export function DocTable({ docs, filter, search, onFilter, onSearch, onEdit, onPreview, onConvert }: Props) {
+export function DocTable({ docs, filter, search, onFilter, onSearch, onEdit, onPreview, onConvert, onPay, onDelete }: Props) {
   const filtered = docs.filter((d) => {
     const okF =
-      filter === "all" ||
-      (filter === "Devis" || filter === "Facture" ? d.type === filter : d.statut === filter);
+      filter === "all"
+        ? true
+        : filter === "Devis" || filter === "Facture"
+          ? d.type === filter
+          : d.statusValue === filter || d.statut === filter;
     const q = search.toLowerCase();
-    const okQ = !q || (d.id + d.client + d.dest).toLowerCase().includes(q);
+    const okQ = !q || (d.number + d.client).toLowerCase().includes(q);
     return okF && okQ;
   });
+
+  const total = filtered.reduce((s, d) => s + d.totals.ttc, 0);
 
   return (
     <div className="bg-white rounded-panel border border-line">
@@ -45,8 +62,11 @@ export function DocTable({ docs, filter, search, onFilter, onSearch, onEdit, onP
             { key: "all", label: "Tous" },
             { key: "Devis", label: "📋 Devis" },
             { key: "Facture", label: "🧾 Factures" },
-            { key: "Accepté", label: "✅ Acceptés" },
-            { key: "Impayé", label: "⚠️ Impayés" },
+            { key: "draft", label: "Brouillons" },
+            { key: "sent", label: "Envoyés" },
+            { key: "accepted", label: "Acceptés" },
+            { key: "partially_paid", label: "Partiels" },
+            { key: "paid", label: "Payés" },
           ].map((f) => (
             <button
               key={f.key}
@@ -70,57 +90,63 @@ export function DocTable({ docs, filter, search, onFilter, onSearch, onEdit, onP
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[11.5px] uppercase tracking-wide text-muted border-b border-line">
-              {["N°", "Type", "Client", "Destination", "Date", "Montant HT", "TVA", "Total TTC", "Statut", "Actions"].map((h) => (
+              {["N°", "Type", "Client", "Date", "Montant TTC", "Statut", "Actions"].map((h) => (
                 <th key={h} className="px-4 py-3 font-semibold">{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {filtered.map((d) => {
-              const c = calcDoc(d);
               const isDevis = d.type === "Devis";
+              const canConvert = isDevis && d.statusValue === "accepted" && !d.convertedTo;
+              const canPay = !isDevis && (d.totals.remaining ?? 0) > 0 && d.statusValue !== "cancelled" && d.statusValue !== "draft";
+              const canDelete = d.statusValue === "draft" && (d.totals.paid ?? 0) === 0;
               return (
-                <tr key={d.id} className="border-b border-line/60 last:border-0 hover:bg-sand/40 transition-colors">
+                <tr key={d.key} className="border-b border-line/60 last:border-0 hover:bg-sand/40 transition-colors">
                   <td className="px-4 py-3">
-                    <span
-                      className={`text-[11.5px] font-bold px-2 py-1 rounded-md ${
-                        isDevis ? "text-teal bg-teal/10" : "text-success-dark bg-success/10"
-                      }`}
-                    >
-                      {d.id}
+                    <span className={`text-[11.5px] font-bold px-2 py-1 rounded-md ${isDevis ? "text-teal bg-teal/10" : "text-success-dark bg-success/10"}`}>
+                      {d.number}
                     </span>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <div
-                        className={`w-9 h-9 rounded-lg flex items-center justify-center text-[14px] ${
-                          isDevis ? "bg-teal/10 text-teal" : "bg-success/10 text-success-dark"
-                        }`}
-                      >
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center text-[14px] ${isDevis ? "bg-teal/10 text-teal" : "bg-success/10 text-success-dark"}`}>
                         <i className={`fas ${isDevis ? "fa-file-alt" : "fa-file-invoice"}`} />
                       </div>
                       {d.type}
                     </div>
                   </td>
                   <td className="px-4 py-3 font-semibold text-navy">{d.client}</td>
-                  <td className="px-4 py-3">{d.dest}</td>
                   <td className="px-4 py-3 text-[12.5px]">{formatDate(d.date)}</td>
-                  <td className="px-4 py-3 text-muted text-[12.5px]">{formatTND(c.ht, 2)}</td>
-                  <td className="px-4 py-3 text-muted text-[12.5px]">{d.tva}%</td>
-                  <td className="px-4 py-3 font-bold text-navy whitespace-nowrap">{formatTND(c.ttc, 2)}</td>
-                  <td className="px-4 py-3">
-                    <Badge tone={STATUS_TONE[d.statut] ?? "muted"}>{d.statut}</Badge>
-                    {d.convertedTo && (
-                      <span className="block text-[10px] text-teal mt-1">→ {d.convertedTo}</span>
+                  <td className="px-4 py-3 font-bold text-navy whitespace-nowrap">
+                    {formatTND(d.totals.ttc, 2)}
+                    {!isDevis && (d.totals.paid ?? 0) > 0 && (
+                      <span className="block text-[10.5px] font-normal text-muted">
+                        payé {formatTND(d.totals.paid ?? 0, 0)}
+                      </span>
                     )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge tone={STATUS_TONE[d.statusValue] ?? STATUS_TONE[d.statut.toLowerCase()] ?? "muted"}>{d.statut}</Badge>
+                    {d.convertedTo && <span className="block text-[10px] text-teal mt-1">→ {d.convertedTo}</span>}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex gap-1 items-center">
                       <Button variant="ghost" size="sm" title="Voir / Modifier" onClick={() => onEdit(d)}><i className="fas fa-edit" /></Button>
                       <Button variant="ghost" size="sm" title="Aperçu" onClick={() => onPreview(d)}><i className="fas fa-eye" /></Button>
-                      {isDevis && d.statut === "En attente" && (
+                      {canPay && (
+                        <Button variant="success" size="sm" onClick={() => onPay(d)} title="Encaisser">
+                          <i className="fas fa-money-bill-wave" />
+                        </Button>
+                      )}
+                      {canConvert && (
                         <Button variant="success" size="sm" onClick={() => onConvert(d)}>
                           <i className="fas fa-exchange-alt" /> Facture
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button variant="ghost" size="sm" title="Supprimer" onClick={() => onDelete(d)}>
+                          <i className="fas fa-trash text-danger" />
                         </Button>
                       )}
                     </div>
@@ -129,18 +155,19 @@ export function DocTable({ docs, filter, search, onFilter, onSearch, onEdit, onP
               );
             })}
             {filtered.length === 0 && (
-              <tr><td colSpan={10} className="px-4 py-10 text-center text-muted text-sm">Aucun document trouvé</td></tr>
+              <tr><td colSpan={7} className="px-4 py-10 text-center text-muted text-sm">Aucun document trouvé</td></tr>
             )}
           </tbody>
+          <tfoot>
+            <tr className="border-t border-line bg-sand/50">
+              <td colSpan={4} className="px-4 py-3 text-[12.5px] font-semibold text-navy">
+                Total ({filtered.length} documents)
+              </td>
+              <td className="px-4 py-3 font-bold text-navy whitespace-nowrap">{formatTND(total, 2)}</td>
+              <td colSpan={2} />
+            </tr>
+          </tfoot>
         </table>
-      </div>
-      <div className="flex items-center justify-between px-5 py-3.5 border-t border-line">
-        <span className="text-[12.5px] text-muted">Affichage 1–{filtered.length} sur {filtered.length} documents</span>
-        <div className="flex gap-1">
-          <Button variant="secondary" size="sm"><i className="fas fa-chevron-left" /></Button>
-          <Button variant="primary" size="sm">1</Button>
-          <Button variant="secondary" size="sm"><i className="fas fa-chevron-right" /></Button>
-        </div>
       </div>
     </div>
   );

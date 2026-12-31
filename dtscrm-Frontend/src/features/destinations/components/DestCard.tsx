@@ -1,52 +1,48 @@
-import { formatTND } from "../../../lib/format";
+import { Badge } from "../../../components/ui/Badge";
 import type { Destination } from "../types";
 
-const TREND = {
-  up: { icon: "fa-arrow-trend-up", cls: "text-success" },
-  flat: { icon: "fa-minus", cls: "text-muted" },
-  down: { icon: "fa-arrow-trend-down", cls: "text-danger" },
-} as const;
+const GRADIENTS = [
+  "linear-gradient(135deg,#0ea5e9,#0369a1)",
+  "linear-gradient(135deg,#f59e0b,#b45309)",
+  "linear-gradient(135deg,#ec4899,#9d174d)",
+  "linear-gradient(135deg,#10b981,#047857)",
+  "linear-gradient(135deg,#8b5cf6,#6d28d9)",
+  "linear-gradient(135deg,#ef4444,#b91c1c)",
+];
 
-export function DestCard({ d }: { d: Destination }) {
-  const t = TREND[d.trend];
+export function DestCard({ d, onEdit }: { d: Destination; onEdit?: (d: Destination) => void }) {
+  const bg = GRADIENTS[d.id % GRADIENTS.length];
   return (
-    <div className="rounded-2xl overflow-hidden bg-white border border-border shadow-sm hover:-translate-y-1 hover:shadow-elevated transition-all duration-200 cursor-pointer">
-      <div className="h-[120px] flex items-center justify-center text-[48px] relative" style={{ background: d.bg }}>
-        {d.emoji}
-        <div className="absolute bottom-2 right-2.5 bg-white/90 text-navy text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1">
-          <i className="fas fa-star text-gold text-[10px]" /> {d.note.toFixed(1)}
-        </div>
+    <div
+      className="rounded-2xl overflow-hidden bg-white border border-border shadow-sm hover:-translate-y-1 hover:shadow-elevated transition-all duration-200 cursor-pointer"
+      onClick={() => onEdit?.(d)}
+    >
+      <div className="h-[110px] flex items-center justify-center text-[40px] relative" style={{ background: bg }}>
+        <i className="fas fa-map-marked-alt text-white/90" />
+        {!d.is_active && (
+          <div className="absolute top-2 right-2">
+            <Badge tone="cancelled">Inactive</Badge>
+          </div>
+        )}
       </div>
       <div className="p-4">
-        <div className="font-display text-[16px] font-bold text-navy mb-1">{d.city}</div>
-        <div className="text-[12px] text-muted mb-2.5">{d.country}</div>
-        <div className="flex gap-1 mb-3">
-          {d.season.map((s, i) => (
-            <span
-              key={s}
-              className={`text-[9.5px] font-semibold px-1.5 py-0.5 rounded ${
-                i === 0 ? "bg-success/10 text-success-dark" : "bg-sand text-muted"
-              }`}
-            >
-              {s}
+        <div className="font-display text-[16px] font-bold text-navy mb-0.5">{d.name}</div>
+        <div className="text-[12px] text-muted mb-2.5">{d.country ?? "—"}</div>
+        {d.best_season && (
+          <div className="flex gap-1 mb-3">
+            <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-success/10 text-success-dark">
+              ☀️ {d.best_season}
             </span>
-          ))}
-        </div>
+          </div>
+        )}
         <div className="flex justify-between pt-2.5 border-t border-sand">
           <div>
-            <div className="text-[14px] font-bold text-navy">{d.voyages}</div>
-            <div className="text-[10.5px] text-muted">Voyages</div>
+            <div className="text-[14px] font-bold text-navy">{d.packages_count ?? 0}</div>
+            <div className="text-[10.5px] text-muted">Packages</div>
           </div>
           <div>
-            <div className="text-[14px] font-bold text-navy">{formatTND(d.prix, 0)}</div>
-            <div className="text-[10.5px] text-muted">Prix moy. TND</div>
-          </div>
-          <div>
-            <div className={`text-[14px] font-bold ${t.cls}`}>
-              <i className={`fas ${t.icon} text-[11px] mr-0.5`} />
-              {d.trend === "up" ? "↑" : d.trend === "down" ? "↓" : "→"}
-            </div>
-            <div className="text-[10.5px] text-muted">Tendance</div>
+            <div className="text-[14px] font-bold text-navy">{d.min_duration_days ? `${d.min_duration_days}j` : "—"}</div>
+            <div className="text-[10.5px] text-muted">Durée min.</div>
           </div>
         </div>
       </div>

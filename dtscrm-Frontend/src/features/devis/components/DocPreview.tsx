@@ -1,11 +1,13 @@
 import { formatDate, formatTND } from "../../../lib/format";
 import { calcDoc, type Doc } from "../types";
+import type { ApiAgence } from "../../../lib/types";
 
 /** Rendu papier du devis/facture — utilisé dans la modale d'aperçu */
-export function DocPreview({ doc }: { doc: Doc }) {
+export function DocPreview({ doc, agence }: { doc: Doc; agence?: ApiAgence | null }) {
   const c = calcDoc(doc);
-  const isInvoice = doc.type === "Facture";
-  const paid = doc.statut === "Payée";
+  const isInvoice = doc.kind === "invoice";
+  const paid = doc.statusValue === "paid";
+  const agencyName = agence?.legal_name || agence?.name || "DTS CRM";
 
   return (
     <div className="bg-white w-full max-w-[700px] mx-auto p-8 md:p-12 shadow-elevated rounded relative font-sans">
@@ -16,11 +18,18 @@ export function DocPreview({ doc }: { doc: Doc }) {
       )}
       <div className="flex justify-between items-start mb-8 pb-5 border-b-[3px] border-navy">
         <div>
-          <div className="font-display text-[26px] font-bold text-navy">✈️ DTS CRM</div>
+          <div className="font-display text-[26px] font-bold text-navy">✈️ {agencyName}</div>
           <div className="text-[12px] text-muted mt-0.5 leading-relaxed">
-            Agence de voyages — Hatem Ben Brahim, CEO<br />
-            12 Avenue Habib Bourguiba, Tunis · +216 71 234 567
+            {agence?.address ?? "Agence de voyages"}
+            {agence?.phone ? ` · ${agence.phone}` : ""}
+            {agence?.email ? <><br />{agence.email}</> : null}
           </div>
+          {(agence?.registration_number || agence?.tva_number) && (
+            <div className="text-[11px] text-muted mt-1">
+              {agence.registration_number ? `RC : ${agence.registration_number}` : ""}
+              {agence.tva_number ? ` · TVA : ${agence.tva_number}` : ""}
+            </div>
+          )}
         </div>
         <div className="text-right">
           <div
@@ -30,10 +39,10 @@ export function DocPreview({ doc }: { doc: Doc }) {
           >
             {doc.type}
           </div>
-          <div className="text-[20px] font-bold text-navy mt-2">{doc.id}</div>
+          <div className="text-[20px] font-bold text-navy mt-2">{doc.number}</div>
           <div className="text-[12px] text-muted mt-1">
             Date : {formatDate(doc.date)}<br />
-            {isInvoice ? "Échéance" : "Validité"} : {formatDate(doc.due)}
+            {isInvoice ? "Échéance" : "Validité"} : {doc.due ? formatDate(doc.due) : "—"}
           </div>
         </div>
       </div>
@@ -42,7 +51,9 @@ export function DocPreview({ doc }: { doc: Doc }) {
         <div>
           <div className="text-[10px] font-bold uppercase tracking-widest text-muted mb-1.5">Destinataire</div>
           <div className="font-bold text-navy text-[15px]">{doc.client}</div>
-          <div className="text-[12.5px] text-muted">Destination : {doc.dest}</div>
+          {doc.clientEmail && <div className="text-[12.5px] text-muted">{doc.clientEmail}</div>}
+          {doc.clientPhone && <div className="text-[12.5px] text-muted">{doc.clientPhone}</div>}
+          {doc.agent && <div className="text-[12.5px] text-muted mt-1">Agent : {doc.agent.name}</div>}
         </div>
         <div>
           <div className="text-[10px] font-bold uppercase tracking-widest text-muted mb-1.5">Résumé</div>
@@ -51,12 +62,19 @@ export function DocPreview({ doc }: { doc: Doc }) {
           {doc.remise > 0 && <div className="text-[12.5px]"><span className="text-muted">Remise :</span> {doc.remise}%</div>}
           <div className="text-[12.5px]">
             <span className="text-muted">Statut :</span>{" "}
-            <b className={doc.statut === "Payée" || doc.statut === "Accepté" ? "text-success-dark" : "text-gold-dark"}>
+            <b className={doc.statusValue === "paid" || doc.statusValue === "accepted" ? "text-success-dark" : "text-gold-dark"}>
               {doc.statut}
             </b>
           </div>
           {doc.convertedTo && (
             <div className="text-[12.5px]"><span className="text-muted">Référence :</span> <span className="text-teal font-semibold">{doc.convertedTo}</span></div>
+          )}
+          {isInvoice && doc.totals.paid !== undefined && doc.totals.paid > 0 && (
+            <div className="text-[12.5px]">
+              <span className="text-muted">Payé :</span> <b className="text-success-dark">{formatTND(doc.totals.paid, 2)}</b>
+              {" — "}
+              <span className="text-muted">Reste :</span> <b>{formatTND(doc.totals.remaining ?? 0, 2)}</b>
+            </div>
           )}
         </div>
       </div>
@@ -73,12 +91,12 @@ export function DocPreview({ doc }: { doc: Doc }) {
         </thead>
         <tbody>
           {doc.lines.map((l, i) => (
-            <tr key={i} className="border-b border-sand">
+            <tr key={l.id ?? i} className="border-b border-sand">
               <td className="py-2.5 pr-2 text-muted">{i + 1}</td>
               <td className="py-2.5 pr-2">{l.desc || "—"}</td>
-              <td className="py-2.5 pr-2 text-right">{l.qty}</td>
+              <td className="py-2.5 pr-2 text-right">{l.qty}{l.unit ? ` ${l.unit}` : ""}</td>
               <td className="py-2.5 pr-2 text-right">{formatTND(l.pu, 2)}</td>
-              <td className="py-2.5 text-right font-semibold">{formatTND(l.qty * l.pu, 2)}</td>
+              <td className="py-2.5 text-right font-semibold">{formatTND(l.qty * l.pu * (1 - (l.discount ?? 0) / 100), 2)}</td>
             </tr>
           ))}
         </tbody>
@@ -96,17 +114,24 @@ export function DocPreview({ doc }: { doc: Doc }) {
         </div>
       </div>
 
-      {doc.notes && (
-        <div className="text-[12px] text-muted bg-sand rounded-lg p-3 mb-6"><b className="text-navy">Notes :</b> {doc.notes}</div>
+      {(doc.notes || doc.terms) && (
+        <div className="text-[12px] text-muted bg-sand rounded-lg p-3 mb-6 space-y-1">
+          {doc.notes && <div><b className="text-navy">Notes :</b> {doc.notes}</div>}
+          {doc.terms && <div><b className="text-navy">Conditions :</b> {doc.terms}</div>}
+        </div>
       )}
 
       <div className="text-center text-[11px] text-muted leading-relaxed border-t border-border pt-4">
-        DTS CRM Tunisie — SIRET : 12345678 — TVA Intracommunautaire : TN 00 1234567<br />
-        Pour toute question : contact@dtscrm.tn · +216 71 234 567<br />
+        {agencyName}
+        {agence?.registration_number ? ` — RC : ${agence.registration_number}` : ""}
+        {agence?.tva_number ? ` — TVA : ${agence.tva_number}` : ""}
+        {agence?.address ? <><br />{agence.address}</> : null}
+        {agence?.phone || agence?.email ? <><br />{[agence.phone, agence.email].filter(Boolean).join(" · ")}</> : null}
+        <br />
         <i>
           {isInvoice
-            ? `Veuillez régler avant le ${formatDate(doc.due)}`
-            : `Devis valable jusqu'au ${formatDate(doc.due)}`}
+            ? doc.due ? `Veuillez régler avant le ${formatDate(doc.due)}` : "Merci pour votre confiance"
+            : doc.due ? `Devis valable jusqu'au ${formatDate(doc.due)}` : "Devis sans date de validité"}
         </i>
       </div>
     </div>
